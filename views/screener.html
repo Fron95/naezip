@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <script src="static\js\screener\update_bjd_code.js" defer></script>
+    <title>Document</title>
+</head>
+<body>
+    {% include "share/navigator.html" %}
+    
+    <h1>스크리너</h1>
+
+    <h2>관리자 구역</h2>
+    <button id="exposeTODOs">todo 노출하기</button>
+    <div class="TODO"  style="color: red;">TODO : 관리자만 들어올 수 있도록 만들기</div>
+    <div class="TODO"  style="color: red;">TODO : 이 공간은 테스트용 공간으로 버튼을 누르면은 오류를 진단할 수 있도록 버튼을 구성하기.</div>
+    <div>
+    <d>법정동</span>
+    <button class="update bjdCdUpdate">(업데이트)법정동 코드</button>
+    {% include "share/get_bjd_button.html" %}
+    </div>
+
+    <!-- 지역 선택 구역 -->
+    <form id="screeningConditionForm">
+    <h2>지역 선택란</h2>
+    
+    {% include "components/screener/region_select_drop_down.html" %}
+    <div class="TODO"  style="color: red;">TODO : 상위 법정동명 클릭 시 하위 법정동명 전체 선택/해제 기능 추가</div>
+    <div class="TODO"  style="color: red;">TODO : 하위 법정동은 한 줄 마다 하지말고 그냥 뭉쳐서 표현하기</div>
+
+    <!-- 조건 삽입 구역 -->
+    <div>
+    <h2>조건 삽입란</h2>
+    
+    {% include "components/screener/condition_select_division.html" %}      
+    <button id="fetchButton" type="submit">검색하기</button>
+    </form>
+    </div>
+    
+    
+
+    <h2>결과 표시란</h2> 
+    <div class="TODO"  style="color: red;">TODO : Nan 값 관리</div>
+    <div class="TODO"  style="color: red;">TODO : 파일 다운로드 지원</div>
+    {% include "components/screener/result_table.html" %}
+    
+
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+  const button = document.querySelector('#exposeTODOs');
+  const todos  = document.querySelectorAll('.TODO'); // ← button.TODO 아님
+
+  todos.forEach(btn => btn.hidden = true)
+
+  // 토글
+  button.addEventListener('click', () => {
+    const show = Array.from(todos).every(el => el.hidden); // 모두 숨겨져 있으면 노출
+    todos.forEach(el => el.hidden = !show);
+    button.textContent = show ? 'todo 숨기기' : 'todo 노출하기';
+  });
+});
+</script>
+
+    
+</body>
+</html>
+
+
+<style>
+  div.condition_selector {
+    padding: 8px;   /* 살짝 여백 */
+  }
+
+  body {
+   margin : 20px 20px
+  }
+
+  div.TODO {
+    color: black;
+  }
+</style>

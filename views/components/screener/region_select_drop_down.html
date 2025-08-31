@@ -1,0 +1,160 @@
+<!-- 초기 레아이웃 설정 -->
+<div id="region_select_drop_down" style="display: flex;">
+  <div class="region_selector level1" 
+       style="width: 200px; height: 300px; overflow-y: auto; border: 1px solid #ccc; padding: 10px;">
+  </div>
+  <div class="region_selector level2" 
+       style="width: 200px; height: 300px; overflow-y: auto; border: 1px solid #ccc; padding: 10px;">
+  </div>
+  <div class="region_selector level3" 
+       style="width: 200px; height: 300px; overflow-y: auto; border: 1px solid #ccc; padding: 10px;">
+  </div>
+</div>
+
+<!-- jsonData 구조설명 -->
+<!-- 기본적으로 object -->
+ <!-- 상위지역명1 : [
+                  {bjd_code : xxxxxxxxxx, name : xxx}, 
+                  {bjd_code : xxxxxxxxxx, name : xxx}
+                  ],
+      상위지역명2 : [
+                  {bjd_code : xxxxxxxxxx, name : xxx}, 
+                  {bjd_code : xxxxxxxxxx, name : xxx}
+                  ]                
+                  의 형태 -->
+
+<!-- DIV들 이벤트리스너 설정 -->
+
+
+<!-- change 가 일어났을 때 다음 div에 checkbox를 생성하는 이벤트 리스너입니다.  -->
+<script>
+const set_checkbox_eventlistener = function (listeningDIV, targetDIV, name=false) {
+    listeningDIV.addEventListener('change', async () => {
+        // ✅ 1. 현재 targetDIV 안에서 체크된 값 먼저 저장
+        const prev_checked_values = [];
+        targetDIV.querySelectorAll('input[type="checkbox"]:checked').forEach(box => {
+            prev_checked_values.push(box.value);
+        });
+
+        // ✅ 2. targetDIV 초기화
+        targetDIV.innerHTML = '';
+
+        // ✅ 3. 상위 선택값 수집
+        const checkedBoxes = listeningDIV.querySelectorAll('input[type="checkbox"]:checked');
+        const bjd_codes = Array.from(checkedBoxes).map(box => box.value);
+
+        // ✅ 4. API 요청 및 렌더링
+        const jsonData = await req_bjd_code(bjd_codes);
+        if (jsonData) {
+            for (let key in jsonData.data) {
+                set_title(targetDIV, key);
+                jsonData.data[key].forEach(item => {
+                    set_checkbox(targetDIV, item['bjd_code'], item['name'], name);
+                });
+            }
+        }
+
+        // ✅ 5. 새로 생성된 체크박스 중 이전에 체크된 것 다시 체크
+        prev_checked_values.forEach(value => {
+            const checkbox = targetDIV.querySelector(`input[type="checkbox"][value="${value}"]`);
+            if (checkbox) checkbox.checked = true;
+        });
+        const event = new Event('change', { bubbles: true });
+        targetDIV.dispatchEvent(event);
+    });
+};
+
+
+// 이벤트리스너를 개별 체크박스가 아니라 그것을 담고 있는 div에 붙였습니다.
+// 그렇게 하지 않으면은 1) 체크박스가 로드된 후에 이벤트리스너를 붙이는 과정이 추가적으로 필요하고
+// 2) 체크가 일어났을 때 어떤 div에 하위 집단의 체크박스를 추가할 것인지 지정해주어야 했기 때문입니다.
+function addingEventListeners(){
+    const level1 = document.querySelector('.region_selector.level1');
+    const level2 = document.querySelector('.region_selector.level2');
+    const level3 = document.querySelector('.region_selector.level3');
+    set_checkbox_eventlistener(level1, level2, )
+    set_checkbox_eventlistener(level2, level3, 'bjd_code')
+
+}
+
+addingEventListeners()
+</script>
+
+
+<!-- DOM 이 실행되자마자 -->
+<!-- DOMContentLoaded 시 레벨1 단계의 법정동 이름들을 호출합니다. -->
+<script>
+document.addEventListener('DOMContentLoaded', async () => {
+    const jsonData = await req_bjd_code();
+    console.log(jsonData)
+    const level1 = document.querySelector('.region_selector.level1');
+    
+    for (let key in jsonData.전국) {
+        console.log(jsonData.전국[key])
+        const d = jsonData.전국[key]
+        await set_checkbox(level1, d['bjd_code'], d['name']  );
+            
+    }
+});
+</script>
+
+
+<!-- 법정동코드 요청 함수 -->
+<script>
+const req_bjd_code = async function (bjdCodes = []) {
+        // 쿼리스트링 구성
+    const params = new URLSearchParams();
+    bjdCodes.forEach(code => params.append('bjd_codes', code));
+
+    try {
+      const response = await fetch(`/screener/api/get_bjd_code?${params.toString()}`, {
+        method: 'GET'
+      });
+
+      if (!response.ok) {
+        console.error('HTTP error:', response.status);
+        return;
+      }
+
+      const jsonData = await response.json();
+      console.log('받은 JSON:', jsonData);
+      return jsonData
+    } catch (error) {
+      console.error('요청 중 에러 발생:', error);
+    }
+};
+</script>
+
+<!-- 소제목 렌더링 함수 -->
+<script>
+    const set_title = function (container, titleText) {
+        const title = document.createElement('h3');
+        title.innerText = titleText
+        container.appendChild(title)
+    }
+</script>
+
+<!-- 체크박스 렌더링 함수 -->
+<script>
+const set_checkbox = function (container, value, innerText, name=false) {
+
+    const wrapper = document.createElement('div');
+    wrapper.className = 'bjd_checkbox_wrapper';
+
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.value = value;        
+    if (name) {checkbox.name = name}
+
+    const label = document.createElement('label');
+    label.setAttribute('for', checkbox.id);
+    label.innerText = innerText;
+
+    wrapper.appendChild(checkbox);
+    wrapper.appendChild(label);
+    container.appendChild(wrapper);
+};
+
+</script>
+
+

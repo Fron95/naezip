@@ -1,0 +1,218 @@
+<!-- 필터 UI -->
+<style>
+  .filters{display:grid;grid-template-columns:repeat(2,minmax(260px,1fr));gap:16px}
+  fieldset{border:1px solid #e5e7eb;padding:12px;border-radius:8px}
+  legend{font-weight:700;padding:0 6px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .row label{min-width:90px}
+  select{padding:6px 8px}
+  .unit-toggle{display:inline-flex;border:1px solid #e5e7eb;border-radius:6px;overflow:hidden}
+  .unit-toggle button{padding:6px 10px;border:none;background:#fff;cursor:pointer}
+  .unit-toggle button.active{background:#16a34a;color:#fff}
+</style>
+
+<div class="filters">
+
+  <!-- 1) 실거래가 -->
+  <fieldset>
+    <legend>실거래가</legend>
+    <div class="row">
+      <label>최소</label>
+      <select id="priceMin" name="price_min"></select>
+    </div>
+    <div class="row">
+      <label>최대</label>
+      <select id="priceMax" name="price_max"></select>
+    </div>
+    <small>단위: 만원</small>
+  </fieldset>
+
+  <!-- 2) 연식(입주 후 경과년수) -->
+  <fieldset>
+    <legend>연식</legend>
+    <div class="row">
+      <label>최소(년)</label>
+      <select id="ageMin" name="age_min"></select>
+    </div>
+    <div class="row">
+      <label>최대(년)</label>
+      <select id="ageMax" name="age_max"></select>
+    </div>
+    <small>0년 = 입주예정/신축</small>
+  </fieldset>
+
+  <!-- 3) 세대수 -->
+  <fieldset>
+    <legend>세대수</legend>
+    <div class="row">
+      <label>최소</label>
+      <select id="hhMin" name="households_min"></select>
+    </div>
+    <div class="row">
+      <label>최대</label>
+      <select id="hhMax" name="households_max"></select>
+    </div>
+  </fieldset>
+
+  <!-- 4) 면적 -->
+  <fieldset>
+    <legend>면적</legend>
+    <div class="row" style="justify-content:space-between">
+      <div class="unit-toggle" id="areaUnit">
+        <button type="button" data-unit="m2" class="active">m²</button>
+        <button type="button" data-unit="pyeong">평</button>
+      </div>
+    </div>
+    <div class="row">
+      <label>최소</label>
+      <select id="areaMin"></select>
+    </div>
+    <div class="row">
+      <label>최대</label>
+      <select id="areaMax"></select>
+    </div>
+
+    <!-- 제출용(항상 m²로 세팅) -->
+    <input type="hidden" name="area_min_m2" id="areaMinM2">
+    <input type="hidden" name="area_max_m2" id="areaMaxM2">
+  </fieldset>
+
+</div>
+
+<script>
+  // ---------- 데이터 정의 ----------
+  // 1) 실거래가(만원) — 이미지 단계 그대로
+  const priceSteps = [
+    {v:  5000,  t:'5천'}, {v:  6000,  t:'6천'}, {v:  7000,  t:'7천'},
+    {v:  8000,  t:'8천'}, {v:  9000,  t:'9천'}, {v: 10000,  t:'1억'},
+    {v: 20000,  t:'2억'}, {v: 30000,  t:'3억'}, {v: 40000,  t:'4억'},
+    {v: 50000,  t:'5억'}, {v: 60000,  t:'6억'}, {v: 70000,  t:'7억'},
+    {v: 80000,  t:'8억'}, {v: 90000,  t:'9억'}, {v:100000,  t:'10억'},
+    {v:110000,  t:'11억'}, {v:120000,  t:'12억'}, {v:130000,  t:'13억'},
+    {v:140000,  t:'14억'}, {v:150000,  t:'15억'}, {v:160000,  t:'16억'},
+    {v:170000,  t:'17억'}, {v:180000,  t:'18억'}
+  ];
+  // 최대 전용: 18억~(상한없음)
+  const PRICE_MAX_OPEN = {v: Number.POSITIVE_INFINITY, t:'18억~(상한 없음)'};
+
+  // 2) 연식(년)
+  const ageSteps = [0,1,3,5,10,15,20,30,40,50,60];
+  // 3) 세대수
+  const hhSteps = [100,300,500,700,1000,2000];
+  const HH_MAX_OPEN = {v: Number.POSITIVE_INFINITY, t:'2000+(상한 없음)'};
+
+  // 4) 면적 밴드(평 단위 정의 → 표시 단위 전환)
+  const bandsPyeong = [
+    {min:null, max:10,   labelP:'0평'},
+    {min:10,   max:20,   labelP:'10평'},
+    {min:20,   max:30,   labelP:'20평'},
+    {min:30,   max:40,   labelP:'30평'},
+    {min:40,   max:50,   labelP:'40평'},
+    {min:50,   max:60,   labelP:'50평'},
+    {min:60,   max:70,   labelP:'60평'},
+    {min:70,   max:null, labelP:'70평이상'}
+  ];
+  const P2M = 3.305785; // 평→m²
+
+  // ---------- 유틸 ----------
+  const $ = sel => document.querySelector(sel);
+  function fillSelect(sel, items, {includeOpenMax=false, includeOpenMin=false}={}){
+    sel.innerHTML = '';
+    if(includeOpenMin){ sel.append(new Option('무관', '')); }
+    items.forEach(o => sel.append(new Option(o.t ?? o.label ?? o, o.v ?? o)));
+    if(includeOpenMax){ sel.append(new Option(PRICE_MAX_OPEN.t, PRICE_MAX_OPEN.v)); }
+  }
+  function validateMinMax(minSel, maxSel, msg){
+    const a = Number(minSel.value), b = Number(maxSel.value);
+    if(Number.isFinite(a) && Number.isFinite(b) && a > b){
+      alert(msg);
+      // 되돌리기: 큰 값을 선택한 쪽을 이전 값으로
+      maxSel.value = maxSel.dataset.prev ?? '';
+      minSel.value = minSel.dataset.prev ?? '';
+      return false;
+    }
+    minSel.dataset.prev = minSel.value;
+    maxSel.dataset.prev = maxSel.value;
+    return true;
+  }
+
+  // ---------- 1) 실거래가 ----------
+  const priceMin = $('#priceMin'), priceMax = $('#priceMax');
+  fillSelect(priceMin, priceSteps);
+  fillSelect(priceMax, priceSteps.concat([PRICE_MAX_OPEN]));
+  priceMin.value = 5000;           // 기본 5천~
+  priceMax.value = PRICE_MAX_OPEN.v;
+  [priceMin, priceMax].forEach(el=>{
+    el.addEventListener('change', ()=>validateMinMax(priceMin, priceMax, '실거래가: 최대가 최소보다 작습니다.'));
+  });
+
+  // ---------- 2) 연식 ----------
+  const ageMin = $('#ageMin'), ageMax = $('#ageMax');
+  ageMin.innerHTML = ''; ageMax.innerHTML = '';
+  ageSteps.forEach(v=>{
+    ageMin.append(new Option(`${v}년`, v));
+    ageMax.append(new Option(`${v}년`, v));
+  });
+  ageMin.value = 0; ageMax.value = 60;
+  [ageMin, ageMax].forEach(el=>{
+    el.addEventListener('change', ()=>validateMinMax(ageMin, ageMax, '연식: 최대(년)가 최소보다 작습니다.'));
+  });
+
+  // ---------- 3) 세대수 ----------
+  const hhMin = $('#hhMin'), hhMax = $('#hhMax');
+  hhMin.innerHTML=''; hhMax.innerHTML='';
+  hhSteps.forEach(v=>{ hhMin.append(new Option(v.toLocaleString(), v)); });
+  hhSteps.concat([HH_MAX_OPEN.v]).forEach(v=>{
+    const txt = (v===HH_MAX_OPEN.v)? HH_MAX_OPEN.t : v.toLocaleString();
+    hhMax.append(new Option(txt, v));
+  });
+  hhMin.value = 100; hhMax.value = HH_MAX_OPEN.v;
+  [hhMin, hhMax].forEach(el=>{
+    el.addEventListener('change', ()=>validateMinMax(hhMin, hhMax, '세대수: 최대가 최소보다 작습니다.'));
+  });
+
+  // ---------- 4) 면적 ----------
+  const areaMin = $('#areaMin'), areaMax = $('#areaMax');
+  const areaMinM2 = $('#areaMinM2'), areaMaxM2 = $('#areaMaxM2');
+  const unitBox = $('#areaUnit');
+  let areaUnit = 'm2'; // 표시 단위
+
+  function bandLabel(b){
+    if(areaUnit==='pyeong'){
+      return b.labelP;
+    } else {
+      const min = b.min!=null ? Math.round(b.min*P2M) : null;
+      const max = b.max!=null ? Math.round(b.max*P2M) : null;
+      if(min==null) return `~${max}m²`;
+      if(max==null) return `${min}m²~`;
+      return `${min}~${max}m²`;
+    }
+  }
+  function renderAreaSelects(){
+    areaMin.innerHTML=''; areaMax.innerHTML='';
+    bandsPyeong.forEach((b,idx)=>{
+      const lbl = bandLabel(b);
+      areaMin.append(new Option(lbl, idx));
+      areaMax.append(new Option(lbl, idx));
+    });
+    // 기본: 전체
+    areaMin.value = 0; areaMax.value = (bandsPyeong.length-1);
+    syncAreaHidden();
+  }
+  function syncAreaHidden(){
+    const i = Number(areaMin.value), j = Number(areaMax.value);
+    if(i>j){ alert('면적: 최대가 최소보다 작습니다.'); areaMax.value=i; }
+    const bMin = bandsPyeong[i], bMax = bandsPyeong[j];
+    // hidden(m²)로 저장
+    areaMinM2.value = (bMin.min==null)? '' : (bMin.min*P2M).toFixed(2);
+    areaMaxM2.value = (bMax.max==null)? '' : (bMax.max*P2M).toFixed(2);
+  }
+  [areaMin, areaMax].forEach(el=>el.addEventListener('change', syncAreaHidden));
+  unitBox.addEventListener('click', (e)=>{
+    if(e.target.tagName!=='BUTTON') return;
+    areaUnit = e.target.dataset.unit;
+    [...unitBox.querySelectorAll('button')].forEach(b=>b.classList.toggle('active', b.dataset.unit===areaUnit));
+    renderAreaSelects();
+  });
+  renderAreaSelects();
+</script>

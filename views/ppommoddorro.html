@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Document</title>
+</head>
+<body>
+    <div class="frame">
+    {% include "share/navigator.html" %}
+    <div>this is PPOMMODDORRO</div>
+    <h1 class="now"></h1>
+
+    <div class="wrapper">
+    <div class="option">
+        <form>
+        <input type="number" name="interval" value=25 placeholder="몇 분">
+        <button id="settingIntervalBtn" type="submit">뽀모도로 시간 설정</button>
+
+        </form>
+    </div>
+    </div>
+
+    <div class="wrapper">
+    <form>
+        <input type="time" value=""   class="cutime" name="time" readonly hidden>
+        <input type="time" value=""   class="totime" name="time" readonly hidden>
+        <input type="text" name="task" placeholder="뭐했음?">        
+    </form>
+    </div>
+
+    <div class="wrapper">
+    <div class="window"></div>
+
+    </div>
+    </div>
+    </body>
+    
+<style>
+    div.wrapper {
+        padding: 30px 0px;
+    }
+    div.frame {
+
+    }
+    body {
+        text-align: center;
+    }
+</style>
+
+
+
+<script>
+
+
+
+  const LS_KEY = 'ppomodoro_logs_v1';
+
+  // 폼 분리 선택
+  const [intervalForm, entryForm] = document.querySelectorAll('form');
+  const intervalInput = document.querySelector('input[name="interval"]');
+  const startInput = document.querySelector('.cutime');
+  const endInput   = document.querySelector('.totime');
+  const taskInput  = document.querySelector('input[name="task"]');
+  const outWin     = document.querySelector('.window');
+  const now        = document.querySelector('.now')
+
+  //   현재시각 표시
+  const showTime = function () {
+    const h = new Date().getHours()
+    const m = new Date().getMinutes()
+    const s = new Date().getSeconds()
+    const ms = new Date().getMilliseconds()
+    now.innerText = `${h}:${m}:${s}:${ms}`
+
+  }
+  setInterval(showTime, 100) 
+
+  // 유틸
+  const pad = n => String(n).padStart(2, '0');
+  const fmt = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+
+  // 저장/불러오기
+  const loadLogs = () => {
+    try { return JSON.parse(localStorage.getItem(LS_KEY)) || []; }
+    catch { return []; }
+  };
+  const saveLogs = logs => localStorage.setItem(LS_KEY, JSON.stringify(logs));
+
+  // 렌더
+  function render() {
+    const logs = loadLogs();
+    outWin.innerHTML = '';
+
+    // 상단에 전체삭제 버튼
+    const controls = document.createElement('div');
+    const clearBtn = document.createElement('button');
+    clearBtn.type = 'button';
+    clearBtn.className = 'clear-all';
+    clearBtn.textContent = '전체삭제';
+    controls.appendChild(clearBtn);
+    outWin.appendChild(controls);
+
+    // 목록
+    const list = document.createElement('div');
+    list.className = 'log-list';
+    logs.forEach(({start, end, task, ts}) => {
+      const row = document.createElement('div');
+      row.className = 'log-row';
+      row.dataset.ts = ts;
+      row.innerHTML = `
+        <span class="txt">${start} ~ ${end}  ${task}</span>
+        <button type="button" class="del" data-ts="${ts}">❌</button>
+      `;
+      list.appendChild(row);
+    });
+    outWin.appendChild(list);
+  }
+
+  // 시간 세팅
+  function setTimesFromNow() {
+    const mins = Number(intervalInput.value || 25);
+    const now = new Date();
+    const start = new Date(now.getTime() - mins * 60000);
+    endInput.value = fmt(now);
+    startInput.value = fmt(start);
+  }
+
+  // 초기
+  setTimesFromNow();
+  render();
+
+  // 뽀모도로 시간 설정 폼
+  intervalForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    setTimesFromNow();
+  });
+
+  // 입력 폼: 추가
+  // 제출 버튼 없으면 생성
+  if (!entryForm.querySelector('button[type="submit"]')) {
+    const btn = document.createElement('button');
+    btn.type = 'submit';
+    btn.textContent = '추가';
+    entryForm.appendChild(btn);
+  }
+  entryForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    setTimesFromNow(); // 제출 시점 확정
+
+    const start = startInput.value;
+    const end   = endInput.value;
+    const task  = (taskInput.value || '').trim();
+    if (!task) return;
+
+    const logs = loadLogs();
+    logs.push({ start, end, task, ts: Date.now() });
+    saveLogs(logs);
+    render();
+
+    taskInput.value = '';
+    taskInput.focus();
+  });
+
+  // 항목 삭제 / 전체삭제 (이벤트 위임)
+  outWin.addEventListener('click', (e) => {
+    if (e.target.classList.contains('del')) {
+      const ts = Number(e.target.dataset.ts);
+      const logs = loadLogs().filter(item => item.ts !== ts);
+      saveLogs(logs);
+      render();
+    }
+    if (e.target.classList.contains('clear-all')) {
+      if (!confirm('모든 항목을 삭제할까요?')) return;
+      saveLogs([]);
+      render();
+    }
+  });
+
+  // 탭 복귀 시 시각만 갱신
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) setTimesFromNow();
+  });
+
+  // 매 30초마다 totime 갱신(실시간 표시용)
+  setInterval(() => {
+    const now = new Date();
+    endInput.value = fmt(now);
+  }, 30000);
+</script>

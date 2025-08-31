@@ -1,0 +1,41 @@
+<!-- 해당 버튼을 누르면은 api 가 잘 작동하는지 정도를 확인할 수 있습니다. -->
+ <!-- 유일한 api input은  아랫두줄이니까 이것을 잘 수정해서 테스트해보세요-->
+      <!-- const sampleSggCode = '1100000000'
+    const sggCodes = ['1100000000', '2600000000']; -->
+
+<button class="get_bjd">법정동코드가져오기</button>
+
+<script defer>
+document.addEventListener('DOMContentLoaded', () => {
+  const getBjdBtn = document.querySelector('.get_bjd');
+  if (!getBjdBtn) return;
+
+  getBjdBtn.addEventListener('click', async () => {
+    console.log('get_bjd clicked');
+
+    // 예시 데이터
+    const sampleSggCode = '1100000000'
+    const sggCodes = ['1100000000', '2600000000'];
+
+    // 쿼리스트링 구성
+    const params = new URLSearchParams();
+    sggCodes.forEach(code => params.append('bjd_codes', code));
+
+    try {
+      const response = await fetch(`/screener/api/get_bjd_code?${params.toString()}`, {
+        method: 'GET'
+      });
+
+      if (!response.ok) {
+        console.error('HTTP error:', response.status);
+        return;
+      }
+
+      const jsonData = await response.json();
+      console.log('받은 JSON:', jsonData);
+    } catch (error) {
+      console.error('요청 중 에러 발생:', error);
+    }
+  });
+});
+</script>
