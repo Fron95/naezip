@@ -41,6 +41,7 @@
     
 
     <h2>결과 표시란</h2> 
+    <button id='drawYourCharts' onclick="drawSampleCharts()">차트그리기</button>
     <div class="TODO"  style="color: red;">TODO : Nan 값 관리</div>
     <div class="TODO"  style="color: red;">TODO : 파일 다운로드 지원</div>
     {% include "components/screener/result_table.html" %}
@@ -66,7 +67,24 @@ document.addEventListener('DOMContentLoaded', () => {
     
 </body>
 </html>
-
+<script>
+  const drawSampleCharts = () => {
+    const ctxs = document.querySelectorAll('.myChart');
+  ctxs.forEach(canvas => {
+    new Chart(canvas.getContext('2d'), {
+    type: 'line',
+    data: {
+      labels: ['1월','2월','3월','4월','5월','6월'],
+      datasets: [{
+        label: '값',
+        data: [12, 19, 3, 5, 2, 8],
+        borderWidth: 2,
+        pointRadius: 0
+      }]
+    }
+  });
+})}
+</script>
 
 <style>
   div.condition_selector {

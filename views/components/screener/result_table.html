@@ -6,8 +6,6 @@
 <link rel="stylesheet" href="https://cdn.datatables.net/2.3.2/css/dataTables.dataTables.min.css">
 <script src="https://cdn.datatables.net/2.3.2/js/dataTables.js"></script> <!-- standalone 버전 -->
 
-
-
 <!-- Table -->
 <table id="dataTable" class="display" style="width:100%"></table>
 
@@ -34,6 +32,67 @@
 }
 </script>
 
+<script>
+  const yMax = 10
+  const yMin = 10
+  const yAvg = 10
+  const yVol = 10
+  const yHighest = 10
+const sample_datasets = [
+    {
+      label: 'min',
+      data: yMin,
+      type: 'line',
+      pointRadius: 0,
+      borderWidth: 0,
+      fill: false
+    },
+    {
+      label: 'Range (max~min)',
+      data: yMax,
+      type: 'line',
+      pointRadius: 0,
+      borderWidth: 0,
+      fill: '-1',
+      backgroundColor: 'rgba(0,0,0,0.15)'
+    },
+    {
+      label: 'Monthly Avg',
+      data: yAvg,
+      type: 'line',
+      pointRadius: 0,
+      borderWidth: 2
+    },
+    {
+      label: 'Volume',
+      data: yVol,
+      type: 'bar',
+      yAxisID: 'y2',
+      borderWidth: 0,
+      barPercentage: 0.9,
+      categoryPercentage: 0.9
+    }
+  ];
+
+  if (yHighest) {
+    sample_datasets.push({
+      label: 'Highest',
+      data: yHighest,
+      type: 'line',
+      pointRadius: 0,
+      borderWidth: 1,
+      borderDash: [6,4]
+    });
+  }
+  </script>
+
+<!-- 1) 모듈 노출 -->
+<script type="module">
+  import { renderAptChart } from "/static/js/screener/drawChart.js"; /* 경로 맞추기 */
+  window.renderAptChart = renderAptChart;  /* 전역에 노출 */
+</script>
+
+
 
 <!-- fetch를 통해 받은 데이터를 표에 표현한다.-->
 <script>
@@ -42,35 +101,38 @@
 
   const fillTable = async function (arrayData) {
     // if (dt) dt.destroy();
-    arrayData.columns.push({
-      'data' : 'chart',
-      'title' : 'Chart'
-    })
+    const cols = [{
+        data: null,
+        title: 'Chart',
+        orderable: false,
+        render: (data, type, row, meta) => {
+          const id = `aptChart-${meta.row}`;   // 페이지 내 유니크
+          row._chartId = id;                   // drawCallback에서 사용
+          return `<canvas class="myChart" style="max-width:300px;height:100px"></canvas>`;
+        }
+      }, 
+      ...arrayData.columns,
+      
+    ];
+    
+    
+
     if (dt) {dt.destroy()}
+    
     dt = new DataTable("#dataTable", {
-    data: arrayData.data,
-    columns: arrayData.columns
+      data: arrayData.data,
+      columns: cols,
+      deferRender: true,
+      pageLength: 25,
+      drawCallback: function () {
+            drawSampleCharts()
+            // renderAptChart(row, row._chartId);
+          }
+    
 });
   }
 </script>
 
-<script type="module">
-  import { renderAptChart } from 'static/js/drawChart.js';
-
-  document.addEventListener("DOMContentLoaded", () => {
-    // 예시 데이터
-    const row = {
-      aptNm: "센트럴아파트",
-      highest: 56000,
-      month_max: {"2024-01": 55000, "2024-02": 55500, "2024-03": 56000},
-      month_min: {"2024-01": 52000, "2024-02": 52500, "2024-03": 53000},
-      month_average: {"2024-01": 53500, "2024-02": 54000, "2024-03": 54500},
-      month_volume: {"2024-01": 12, "2024-02": 8, "2024-03": 15}
-    };
-
-    renderAptChart(row, "aptChart");
-  });
-</script>
 
 <canvas id="aptChart" height="120"></canvas>
 

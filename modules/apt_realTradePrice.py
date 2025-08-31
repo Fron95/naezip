@@ -7,20 +7,23 @@ import time
 import json
 from tqdm import tqdm
 from collections import defaultdict
+import dotenv
+import xmltodict
 
-from module.utils import Util
-util = Util()
 
-# .env 파일에서 API_KEY 불러오기
+dotenv.load_dotenv()
+service_key = os.getenv('API_KEY')
 
-PROGRESS_FILE = "fetch_progress.json"
 
-class RealTradeFetcher:
+class RealTradePriceFetcher :
     def __init__(self, 
                  service_key: str,
-                 api_url = "http://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev"):
+                 base_url = "http://apis.data.go.kr/1613000/RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev"):
+        
         self.service_key = service_key
-        self.api_url = api_url
+        self.base_url = base_url
+        self.success_table = pd.DataFrame()
+        self.base_dir = os.path.join('datasets', 'realTradePrice')
         self.result_field_map = {
             "sgg_cd": "법정동시군구코드", "umd_cd": "법정동읍면동코드",
             "landcd": "법정동지번코드", "bonbun": "법정동본번코드",
@@ -41,35 +44,11 @@ class RealTradeFetcher:
             "landLeaseholdGbn": "토지임대부 아파트 여부"
         }
 
-
-
-    # xml 파일 parsing
-    def _extract_total_count(self, xml_text):
-        root = ET.fromstring(xml_text)
-        tag = root.find('.//totalCount')
-        return int(tag.text) if tag is not None else 0
-
-    def _parse_xml_to_df(self, xml_text):
-        root = ET.fromstring(xml_text)
-        rows = [{child.tag: child.text for child in item} for item in root.findall('.//item')]
-        return pd.DataFrame(rows)
-
-    # progress 관리
-    def _save_progress(self, yyyymm, lawd_cd):
-        with open(PROGRESS_FILE, "w") as f:
-            json.dump({"yyyymm": yyyymm, "lawd_cd": lawd_cd}, f)
-
-    def _load_progress(self):
-        if os.path.exists(PROGRESS_FILE):
-            with open(PROGRESS_FILE, "r") as f:
-                return json.load(f)
-        return None
     
-    # FETCHING 을 위해 필요한 
-    def _make_payload(self, lawd_cd, deal_ymd, page_no=1, num_of_rows=1000):
-        return {"serviceKey": self.service_key, "LAWD_CD": lawd_cd, "DEAL_YMD": deal_ymd, "pageNo": str(page_no), "numOfRows": str(num_of_rows)}
-
     def _generate_month_range(self, start, end):
+        """
+        start와 end를 넣으면은 조회할 달(월)들을 반환합니다.
+        """
         start_date = datetime.strptime(start, "%Y%m")
         end_date = datetime.strptime(end, "%Y%m")
         result = []
@@ -77,145 +56,110 @@ class RealTradeFetcher:
             result.append(start_date.strftime("%Y%m"))
             start_date = (start_date.replace(day=1) + timedelta(days=32)).replace(day=1)
         return result
+    
+    def _make_payload(self, sgg_code, deal_ymd, page_no=1, num_of_rows=1000):
+        return {
+            "serviceKey": self.service_key, 
+            "LAWD_CD": sgg_code, 
+            "DEAL_YMD": deal_ymd, 
+            "pageNo": str(page_no), 
+            "numOfRows": str(num_of_rows)}
+    
+    # 유틸: 리스트 보장
+    def _as_list(self, x):
+        if x is None: return []
+        return x if isinstance(x, list) else [x]
 
-    # fetching
-    def _fetch_response(self, 
-                        payload,
-                        MAX_RETRIES = 3,
-                        RETRY_DELAY = 2  ):
-        # 헤더설정
-        headers = {"User-Agent": "Mozilla/5.0"}
+    
+    # 단일 code, 단일 날짜(페이지네이션 완전 수집)
+    def _fetch_single_code_single_date(self, sgg_code, yyyymm, num_of_rows=1000):
+        page = 1
+        out = []
+        try:
+            while True:
+                payload = self._make_payload(
+                    sgg_code=sgg_code, deal_ymd=yyyymm,
+                    page_no=page, num_of_rows=num_of_rows
+                )
+                res = requests.get(self.base_url, params=payload, timeout=15)
+                d = xmltodict.parse(res.text)
+
+                body = d.get('response', {}).get('body', {})
+                total_count = int(body.get('totalCount', 0) or 0)
+
+                if total_count <= 0:
+                    self._check_fetch_success_or_not(True, sgg_code, yyyymm)
+                    return []
+
+                item = body.get('items', {}).get('item')
+                rows = self._as_list(item)
+                if rows:
+                    out.extend(rows)
+
+                # 종료 조건: 전량 수집되었거나, 이번 페이지가 꽉 차지 않음
+                if (not rows or len(rows) < num_of_rows):
+                    break
+
+                page += 1
+
+            self._check_fetch_success_or_not(True, sgg_code, yyyymm)
+            return out
+
+        except Exception:
+            self._check_fetch_success_or_not(False, sgg_code, yyyymm)
+            return []
+
+
+    
+    # fetch : 단일 code, 복수 날짜
+    def _fetch_single_code_multi_date(self, sgg_code, start, end,) :
+        yyyymms = self._generate_month_range(start, end)
+        results = []
+        for yyyymm in yyyymms :
+            results.extend(self._fetch_single_code_single_date(sgg_code, yyyymm))
+        return results
+    
+    # fetch : 복수 code, 복수 날짜
+    def _fetch_multi_code_multi_date(self, sgg_codes, start, end) -> list : 
+        """
+        구성 : 제너레이터
+        기능 : fetch (복수 code, 복수 날짜)
+        사용법 : 
+        result = api._fetch_multi_code_multi_date(sample_sgg_code, sample_start, sample_end,)
+        data = next(result))
+        """
+        if not isinstance(sgg_codes, list):
+            raise ValueError("only list dtype is available.")        
         
-        # fetch
-        for attempt in range(MAX_RETRIES):
-            try:
-                res = requests.get(self.api_url, params=payload, headers=headers)
-                res.raise_for_status()
-                return res.text
-            except Exception as e:
-                print(f"⚠️ 요청 실패 (재시도 {attempt + 1}/{MAX_RETRIES}): {e}")
-                time.sleep(RETRY_DELAY)
-        raise RuntimeError("❌ 최대 재시도 횟수 초과")
+        for sgg_code in sgg_codes:
+            yield self._fetch_single_code_multi_date(sgg_code, start, end)
 
-    def fetch_by_month(self, yyyymm: str, lawd_cd: str) -> pd.DataFrame:
-        df_all = pd.DataFrame()
-        page_no = 1
-        while True:
-            print(f"📄 {yyyymm} {lawd_cd} 페이지 {page_no} 요청 중...")
-            payload = self._make_payload(lawd_cd, yyyymm, page_no)
-            xml_text = self._fetch_response(payload)
-            page_df = self._parse_xml_to_df(xml_text)
-            df_all = pd.concat([df_all, page_df], ignore_index=True)
-            total_count = self._extract_total_count(xml_text)
-            if page_no * 1000 >= total_count:
-                break
-            page_no += 1
-        return df_all
+    def _processing(self, data) :
+
+        return
     
-    def _fetch_multi_dates(self, lawd_cd: str, months: list) -> tuple[pd.DataFrame, list]:
-        df_all = pd.DataFrame()
-        failed = []
-        print(f"📆 {lawd_cd} 수집 중")
-        # for yyyymm in tqdm(months, desc=f"📆 {lawd_cd} 수집 중", leave=False):
-        for yyyymm in months :
-            
+    def _check_fetch_success_or_not(self, isSuccess, sgg_code, yyyymm) :
+        self.success_table.at[sgg_code, yyyymm] = isSuccess
+        self.success_table = self.success_table.copy()  # 메모리 블록 정리
+        self.success_table.to_csv('checker.csv', encoding='utf-8-sig', index='ignore')
+
+
+    def fetch(self, sgg_codes, start, end, save=True):
+        def _save_list2Json(data: list, sgg_code, start, end):
+            dir_ = os.path.join('datasets', 'realTradePrice')
+            os.makedirs(dir_, exist_ok=True)
+            path = os.path.join(dir_, f"{sgg_code}_{start}_{end}.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=4)
+
+        for sgg in tqdm(sgg_codes, total=len(sgg_codes), desc="📍 sgg 처리", dynamic_ncols=True):
             try:
-                retries = 3
-                for attempt in range(retries):
-                    try:
-                        df = self.fetch_by_month(yyyymm, lawd_cd)
-                        break
-                    except Exception as e:
-                        if attempt < retries - 1:
-                            print(f"⚠️ 요청 실패({attempt+1}/{retries}) - {lawd_cd} {yyyymm}, 3초 후 재시도...")
-                            time.sleep(3)
-                        else:
-                            raise e
-
-                print(f"✅ {yyyymm} | {lawd_cd} 건수: {len(df)}")
-                df_all = pd.concat([df_all, df], ignore_index=True)
-
+                data = self._fetch_single_code_multi_date(sgg, start, end)
+                if save:
+                    _save_list2Json(data, sgg, start, end)
             except Exception as e:
-                print(f"❌ 오류 발생: {e} | 실패한 항목: {lawd_cd}, {yyyymm}")
-                failed.append(yyyymm)
+                tqdm.write(f"[ERROR] {sgg}: {e}")
 
-        return df_all, failed
+# 꼭 들어가야 하는 내용 : 1) 역대최고가 2) 해당월 avg, max, min, vol 3) recovery
 
-    def _postprocess_df(self, df: pd.DataFrame) -> pd.DataFrame:
-        if df.empty:
-            return df
-
-        df = util.camel_to_snake_columns(df)
-        df['deal_amount'] = df['deal_amount'].apply(lambda x: x.replace(',', '')).astype(int)
-        df['bjd_cd'] = df['sgg_cd'].astype(str) + df['umd_cd'].astype(str)
-        df['rgst_date'] = pd.to_datetime(df['rgst_date'], errors='coerce').dt.strftime('%Y-%m-%d')
-        df['deal_date'] = pd.to_datetime(
-            df[['deal_year', 'deal_month', 'deal_day']].astype(str).agg('-'.join, axis=1),
-            format='%Y-%m-%d', errors='coerce').dt.strftime('%Y-%m-%d')
-        return df
-
-
-    def fetch_multi_region(self, start_yyyymm: str, end_yyyymm: str, lawd_cd_list: list, self_retry: bool = True) -> tuple[pd.DataFrame, dict]:
-        all_df = pd.DataFrame()
-        failed_logs = defaultdict(list)
-        months = self._generate_month_range(start_yyyymm, end_yyyymm)
-
-        # 1차 수집
-        for lawd_cd in tqdm(lawd_cd_list, desc="📍 지역 단위 진행 중", leave=False):
-            df, failed = self._fetch_multi_dates(lawd_cd, months)
-            all_df = pd.concat([all_df, df], ignore_index=True)
-            if failed:
-                failed_logs[lawd_cd].extend(failed)
-
-        # 후처리
-        all_df = self._postprocess_df(all_df)
-
-        # 재시도 로직
-        if self_retry:
-            retry_round = 1
-            while any(failed_logs.values()):  # 실패한 항목이 남아있는 동안
-                print(f"\n🔁 재시도 라운드 {retry_round} 시작")
-                retry_df, failed_logs = self._fetch_retry_failed(failed_logs)
-                all_df = pd.concat([all_df, retry_df], ignore_index=True)
-                retry_round += 1
-
-        return all_df, dict(failed_logs)
-
-    
-    def _fetch_retry_failed(self, failed_logs: dict) -> tuple[pd.DataFrame, dict]:
-        df_retry_all = pd.DataFrame()
-        new_failed_logs = defaultdict(list)
-
-        for lawd_cd, months in tqdm(failed_logs.items(), desc="🔁 지역 단위 재시도", leave=False):
-            df, failed = self._fetch_multi_dates(lawd_cd, months)
-            df_retry_all = pd.concat([df_retry_all, df], ignore_index=True)
-            if failed:
-                new_failed_logs[lawd_cd].extend(failed)
-
-        return df_retry_all, new_failed_logs
-
-
-
-
-
-
-# TODO : XML 파일 -> JSON 변경 관리
-# 혹시 xml로 수신한 res를 json 형태로 실거래가를 관리하고 싶다면 아래 코드를 참고하세요.
-
-# from module.real_trade_price import RealTradeFetcher
-# rtf = RealTradeFetcher(API_KEY)
-# payload = rtf._make_payload(11110, 202505, 1)
-# xml = rtf._fetch_response(payload=payload)
-
-# import xmltodict
-# dict_file = xmltodict.parse(xml)
-# dict_file['response']['body']['items']['item'][0]
-
-# TODO : progress file 관련한 내용 전면 삭제
-
-# TODO : UTIL 함수에 대한 의존성 삭제하기
-
-# TODO : Response 에 대해서 가공하는 부분은 따로 함수 빼기.
-
-# TODO : Generate Month range 함수는 rent.py 와 완전히 동일 -> util 로 뺄 수 없을까. (폴더 관리를 어떻게 하는지..)
-
+  

@@ -15,7 +15,7 @@
     <div class="option">
         <form>
         <input type="number" name="interval" value=25 placeholder="몇 분">
-        <button id="settingIntervalBtn" type="submit">뽀모도로 시간 설정</button>
+        <button id="settingIntervalBtn" type="submit">분 동안</button>
 
         </form>
     </div>
@@ -37,14 +37,30 @@
     </body>
     
 <style>
+
+
     div.wrapper {
         padding: 30px 0px;
     }
     div.frame {
+      margin: 0% 10% ;
 
     }
     body {
         text-align: center;
+    }
+    div.window {
+      text-align: left;
+    }
+    
+    button.clear-all {
+      background-color: green;
+      color: yellow;
+    }
+
+    button.del {
+      background-color: transparent;
+      border-color: transparent;
     }
 </style>
 
@@ -109,7 +125,7 @@
       row.className = 'log-row';
       row.dataset.ts = ts;
       row.innerHTML = `
-        <span class="txt">${start} ~ ${end}  ${task}</span>
+        <span class="txt"><strong class="duration">[${start} ~ ${end}]</strong> ${task}</span>
         <button type="button" class="del" data-ts="${ts}">❌</button>
       `;
       list.appendChild(row);
@@ -141,7 +157,7 @@
   if (!entryForm.querySelector('button[type="submit"]')) {
     const btn = document.createElement('button');
     btn.type = 'submit';
-    btn.textContent = '추가';
+    btn.textContent = '했어';
     entryForm.appendChild(btn);
   }
   entryForm.addEventListener('submit', (e) => {
